@@ -1,86 +1,106 @@
+"""Extract Matura result tables from the official QSHA PDFs.
+
+Layout:
+    data/pdfs/<year>/<exam>.pdf  ->  data/out/<year>/<exam>.json
+
+Exam file stems are fixed so the TypeScript pipeline can recognise them:
+    matematike, letersi, gjuhe_e_huaj, lende_me_zgjedhje
+
+Usage:
+    uv run python main.py            # extract every year that has no output yet
+    uv run python main.py 2025       # (re-)extract only the given year(s)
+    uv run python main.py --force    # re-extract everything
+"""
+
 import json
+import re
+import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import pdfplumber
 
-headers = ["ID", "Lënda", "Pikë Totale", "Nota e Shkallëzuar", "Nota"]
+HEADERS = ["ID", "Lënda", "Pikë Totale", "Nota e Shkallëzuar", "Nota"]
+NUMERIC = {"Pikë Totale": int, "Nota e Shkallëzuar": float, "Nota": int}
+ID_PATTERN = re.compile(r"^\d{12,13}$")
 
-script_dir = Path(__file__).resolve().parent
-pdfs_dir = script_dir / "data" / "pdfs"
-out_dir = script_dir / "data" / "out"
+SCRIPT_DIR = Path(__file__).resolve().parent
+PDFS_DIR = SCRIPT_DIR / "data" / "pdfs"
+OUT_DIR = SCRIPT_DIR / "data" / "out"
 
-out_dir.mkdir(parents=True, exist_ok=True)
 
-pdf_files = sorted(pdfs_dir.glob("*.pdf"))
+def parse_row(row: list[str | None]) -> dict | None:
+    if not row or not row[0]:
+        return None
 
-print(f"Found {len(pdf_files)} PDF files")
+    cells = [(c or "").replace("\n", " ").strip() for c in row]
+    if not ID_PATTERN.match(cells[0]):
+        # Header rows ("ID", "Lënda D3", ...) and stray fragments.
+        return None
 
-for pdf_path in pdf_files:
-    json_path = out_dir / f"{pdf_path.stem}.json"
+    record: dict = {}
+    for i, header in enumerate(HEADERS):
+        value = cells[i] if i < len(cells) else ""
+        if header in NUMERIC:
+            value = NUMERIC[header](float(value.replace(",", ".")))
+        record[header] = value
 
-    print(f"\nProcessing: {pdf_path.name}")
+    if not 0 <= record["Pikë Totale"] <= 60:
+        raise ValueError(f"Points out of range: {record}")
 
-    with (
-        pdfplumber.open(pdf_path) as pdf,
-        open(json_path, "w", encoding="utf-8") as json_file,
-    ):
-        json_file.write("[\n")
+    return record
 
-        is_first_record = True
 
-        for i, page in enumerate(pdf.pages):
-            table = page.extract_table()
+def extract(pdf_path: Path, json_path: Path) -> str:
+    records: list[dict] = []
+    skipped = 0
 
-            if not table:
-                continue
-
-            for row in table:
-                if not row or not row[0] or str(row[0]).strip() == "ID":
+    with pdfplumber.open(pdf_path) as pdf:
+        for page in pdf.pages:
+            for row in page.extract_table() or []:
+                try:
+                    record = parse_row(row)
+                except ValueError:
+                    skipped += 1
                     continue
+                if record:
+                    records.append(record)
+                elif row and row[0] and not str(row[0]).strip().startswith("ID"):
+                    skipped += 1
 
-                record = {}
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(json_path, "w", encoding="utf-8") as f:
+        # One record per line: compact, but still diff-friendly.
+        f.write("[\n")
+        f.write(",\n".join(json.dumps(r, ensure_ascii=False) for r in records))
+        f.write("\n]\n")
 
-                for j, header in enumerate(headers):
-                    val = row[j] if j < len(row) else None
+    return f"{pdf_path.parent.name}/{pdf_path.name}: {len(records)} records, {skipped} skipped"
 
-                    if isinstance(val, str):
-                        val = val.replace("\n", " ").strip()
 
-                    if (
-                        header
-                        in [
-                            "Pikë Totale",
-                            "Nota e Shkallëzuar",
-                            "Nota",
-                        ]
-                        and val
-                    ):
-                        try:
-                            val = float(val)
-                        except ValueError:
-                            pass
+def main() -> None:
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    force = "--force" in sys.argv
 
-                    record[header] = val
+    years = sorted(p.name for p in PDFS_DIR.iterdir() if p.is_dir())
+    if args:
+        years = [y for y in years if y in args]
+        force = True
 
-                if not is_first_record:
-                    json_file.write(",\n")
+    jobs = []
+    for year in years:
+        for pdf_path in sorted((PDFS_DIR / year).glob("*.pdf")):
+            json_path = OUT_DIR / year / f"{pdf_path.stem}.json"
+            if json_path.exists() and not force:
+                print(f"skip {year}/{pdf_path.name} (already extracted)")
+                continue
+            jobs.append((pdf_path, json_path))
 
-                json_string = json.dumps(
-                    record,
-                    ensure_ascii=False,
-                    indent=4,
-                )
+    print(f"Extracting {len(jobs)} PDF(s)...")
+    with ProcessPoolExecutor() as pool:
+        for message in pool.map(extract, *zip(*jobs)) if jobs else []:
+            print(" ", message)
 
-                indented_string = "    " + json_string.replace("\n", "\n    ")
-                json_file.write(indented_string)
 
-                is_first_record = False
-
-            if (i + 1) % 50 == 0:
-                print(f"  Processed {i + 1} pages...")
-
-        json_file.write("\n]")
-
-    print(f"  Saved: {json_path}")
-
-print("\nAll PDFs processed!")
+if __name__ == "__main__":
+    main()

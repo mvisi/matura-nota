@@ -10,6 +10,12 @@ import {
   getPercentile,
   minMax,
   standardDeviation,
+  summarizeDistribution,
+  quantileFromDistribution,
+  medianFromDistribution,
+  standingInDistribution,
+  toShares,
+  cumulativeShares,
 } from "./statistics";
 
 describe("statistics utilities", () => {
@@ -114,5 +120,57 @@ describe("statistics utilities", () => {
       min: undefined,
       max: undefined,
     });
+  });
+});
+
+describe("distribution statistics", () => {
+  // scores: 0, 1, 1, 2, 2, 2, 3, 3, 4, 5
+  const dist = [1, 2, 3, 2, 1, 1];
+
+  it("summarizes a distribution like the raw values would", () => {
+    const raw = [0, 1, 1, 2, 2, 2, 3, 3, 4, 5];
+    const summary = summarizeDistribution(dist, 3);
+
+    expect(summary.count).toBe(10);
+    expect(summary.mean).toBeCloseTo(getAverage(raw));
+    expect(summary.median).toBe(median(raw));
+    expect(summary.std).toBeCloseTo(standardDeviation(raw));
+    expect(summary.min).toBe(0);
+    expect(summary.max).toBe(5);
+    expect(summary.passRate).toBeCloseTo(0.4);
+    expect(summary.perfectRate).toBeCloseTo(0.1);
+  });
+
+  it("computes quantiles from a distribution", () => {
+    expect(quantileFromDistribution(dist, 0.1)).toBe(0);
+    expect(quantileFromDistribution(dist, 0.25)).toBe(1);
+    expect(quantileFromDistribution(dist, 0.5)).toBe(2);
+    expect(quantileFromDistribution(dist, 0.9)).toBe(4);
+    expect(quantileFromDistribution([], 0.5)).toBe(0);
+  });
+
+  it("averages the two middle values for even counts", () => {
+    expect(medianFromDistribution([1, 0, 0, 1])).toBe(1.5);
+  });
+
+  it("returns an empty summary for empty distributions", () => {
+    expect(summarizeDistribution([0, 0, 0]).count).toBe(0);
+  });
+
+  it("places a score inside a distribution", () => {
+    expect(standingInDistribution(2, dist)).toEqual({
+      rank: 5,
+      topShare: 0.7,
+      betterThan: 0.3,
+      total: 10,
+    });
+    expect(standingInDistribution(5, dist).rank).toBe(1);
+    expect(standingInDistribution(0, dist).topShare).toBe(1);
+  });
+
+  it("converts counts to shares and cumulative shares", () => {
+    expect(toShares([1, 3])).toEqual([0.25, 0.75]);
+    expect(cumulativeShares([1, 1, 2])).toEqual([0.25, 0.5, 1]);
+    expect(toShares([0, 0])).toEqual([0, 0]);
   });
 });

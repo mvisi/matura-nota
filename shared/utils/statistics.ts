@@ -1,4 +1,4 @@
-import { PointBucket } from "@shared/types/types";
+import type { PointBucket } from "../types/types";
 
 export function sum(nums: number[]): number {
   return nums.reduce((acc, curr) => acc + curr, 0);
@@ -144,4 +144,142 @@ export function minMax<T>(
   }
 
   return { min: minItem, max: maxItem };
+}
+
+/**
+ * Smallest score whose cumulative share reaches `q` (0–1).
+ * `dist[i]` is the number of candidates that scored exactly `i`.
+ */
+export function quantileFromDistribution(dist: number[], q: number): number {
+  const total = sum(dist);
+  if (total === 0) return 0;
+
+  const target = q * total;
+  let cumulative = 0;
+  for (let i = 0; i < dist.length; i++) {
+    cumulative += dist[i];
+    if (cumulative >= target && cumulative > 0) return i;
+  }
+  return dist.length - 1;
+}
+
+/** Median from a distribution, averaging the two middle scores on even totals. */
+export function medianFromDistribution(dist: number[]): number {
+  const total = sum(dist);
+  if (total === 0) return 0;
+
+  const lower = valueAtPosition(dist, Math.floor((total - 1) / 2));
+  const upper = valueAtPosition(dist, Math.floor(total / 2));
+  return (lower + upper) / 2;
+}
+
+function valueAtPosition(dist: number[], position: number): number {
+  let cumulative = 0;
+  for (let i = 0; i < dist.length; i++) {
+    cumulative += dist[i];
+    if (cumulative > position) return i;
+  }
+  return dist.length - 1;
+}
+
+export type DistributionSummary = {
+  count: number;
+  mean: number;
+  median: number;
+  std: number;
+  min: number;
+  max: number;
+  p10: number;
+  p25: number;
+  p75: number;
+  p90: number;
+  passRate: number;
+  perfectRate: number;
+};
+
+export function summarizeDistribution(
+  dist: number[],
+  passingScore = 15,
+): DistributionSummary {
+  const count = sum(dist);
+  if (count === 0) {
+    return {
+      count: 0, mean: 0, median: 0, std: 0, min: 0, max: 0,
+      p10: 0, p25: 0, p75: 0, p90: 0, passRate: 0, perfectRate: 0,
+    };
+  }
+
+  let weighted = 0;
+  for (let i = 0; i < dist.length; i++) weighted += i * dist[i];
+  const mean = weighted / count;
+
+  let squares = 0;
+  for (let i = 0; i < dist.length; i++) squares += dist[i] * (i - mean) ** 2;
+  const std = count > 1 ? Math.sqrt(squares / (count - 1)) : 0;
+
+  const min = dist.findIndex((c) => c > 0);
+  let max = dist.length - 1;
+  while (max > 0 && dist[max] === 0) max--;
+
+  return {
+    count,
+    mean,
+    median: medianFromDistribution(dist),
+    std,
+    min,
+    max,
+    p10: quantileFromDistribution(dist, 0.1),
+    p25: quantileFromDistribution(dist, 0.25),
+    p75: quantileFromDistribution(dist, 0.75),
+    p90: quantileFromDistribution(dist, 0.9),
+    passRate: getPassRateFromDistribution(dist, passingScore),
+    perfectRate: (dist[dist.length - 1] ?? 0) / count,
+  };
+}
+
+export type Standing = {
+  /** 1 + number of candidates with strictly more points. */
+  rank: number;
+  /** Share with the same or more points — "top X%". */
+  topShare: number;
+  /** Share with strictly fewer points. */
+  betterThan: number;
+  total: number;
+};
+
+export function standingInDistribution(points: number, dist: number[]): Standing {
+  const total = sum(dist);
+  if (total === 0 || points < 0) {
+    return { rank: 0, topShare: 0, betterThan: 0, total };
+  }
+
+  let above = 0;
+  let below = 0;
+  for (let i = 0; i < dist.length; i++) {
+    if (i > points) above += dist[i];
+    else if (i < points) below += dist[i];
+  }
+
+  return {
+    rank: above + 1,
+    topShare: (total - below) / total,
+    betterThan: below / total,
+    total,
+  };
+}
+
+/** Converts counts to shares of their total (0–1). */
+export function toShares(dist: number[]): number[] {
+  const total = sum(dist);
+  return total === 0 ? dist.map(() => 0) : dist.map((c) => c / total);
+}
+
+/** Cumulative share at or below each index (0–1). */
+export function cumulativeShares(dist: number[]): number[] {
+  const total = sum(dist);
+  let running = 0;
+  return dist.map((c) => {
+    running += c;
+    return total === 0 ? 0 : running / total;
+  });
 }

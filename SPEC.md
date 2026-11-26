@@ -87,10 +87,8 @@ The existing `extraction/` Python project remains the upstream PDF extraction st
 
 The data model and UI should allow:
 
-- Multiple years.
-- Additional exam sessions and subjects.
+- Additional exam sessions (Session II) and years.
 - Region, school, or demographic aggregates if legally and ethically publishable.
-- Richer trend analysis across years.
 - Dataset version metadata and source provenance.
 - Downloadable aggregate CSV/JSON files.
 - More advanced insight generation and anomaly detection.

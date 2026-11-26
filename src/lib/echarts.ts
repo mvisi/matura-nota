@@ -1,26 +1,24 @@
-import { BarChart, LineChart, RadarChart } from "echarts/charts";
+import { BarChart, BoxplotChart, LineChart } from "echarts/charts";
 import {
   GridComponent,
   LegendComponent,
-  TooltipComponent,
-  RadarComponent,
+  MarkAreaComponent,
   MarkLineComponent,
-  MarkPointComponent,
+  TooltipComponent,
 } from "echarts/components";
-import { init, use, type EChartsCoreOption } from "echarts/core";
+import { init, use, type ECharts, type EChartsCoreOption } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 
 use([
   BarChart,
+  BoxplotChart,
   LineChart,
-  RadarChart,
   GridComponent,
   LegendComponent,
-  TooltipComponent,
-  RadarComponent,
+  MarkAreaComponent,
   MarkLineComponent,
-  MarkPointComponent,
+  TooltipComponent,
   CanvasRenderer,
 ]);
 
-export { init, type EChartsCoreOption as EChartsOption };
+export { init, type ECharts, type EChartsCoreOption as EChartsOption };
